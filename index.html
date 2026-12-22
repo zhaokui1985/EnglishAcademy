@@ -72,11 +72,97 @@ function start(a){
 const en=s=>s.replace(/[A-Za-z]+(?:['’][A-Za-z]+)*/g,w=>`<span class="term" onclick="event.stopPropagation();lookup(this.textContent)">${w}</span>`)
 function speak(s){if(!window.speechSynthesis)return alert('浏览器未提供朗读');speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(s);u.lang='en-US';u.rate=.8;speechSynthesis.speak(u)}
 function modal(s){pop.innerHTML='<button style="float:right" onclick="pop.close()">关闭</button>'+s;if(!pop.open)pop.showModal()}
+const verbForms=Object.create(null)
+for(const row of `buy bought bought 买
+bring brought brought 带来
+be was/were been 是；在
+do did done 做
+have had had 有；吃喝
+go went gone 去
+come came come 来
+see saw seen 看见
+eat ate eaten 吃
+drink drank drunk 喝
+take took taken 拿；乘坐
+make made made 制作
+get got got/gotten 得到
+give gave given 给
+run ran run 跑
+write wrote written 写
+ride rode ridden 骑
+drive drove driven 驾驶
+fly flew flown 飞
+find found found 找到
+feel felt felt 感觉
+think thought thought 想；认为
+teach taught taught 教
+catch caught caught 抓住
+say said said 说
+tell told told 告诉
+speak spoke spoken 说话
+sing sang sung 唱歌
+swim swam swum 游泳
+begin began begun 开始
+break broke broken 打破
+wake woke woken 醒来
+wear wore worn 穿戴
+draw drew drawn 画
+grow grew grown 生长
+know knew known 知道
+show showed shown 展示
+throw threw thrown 扔
+blow blew blown 吹
+fall fell fallen 落下
+forget forgot forgotten 忘记
+leave left left 离开；留下
+lose lost lost 丢失；输
+win won won 赢
+meet met met 遇见
+sit sat sat 坐
+stand stood stood 站立
+understand understood understood 理解
+sleep slept slept 睡觉
+keep kept kept 保持
+send sent sent 发送
+spend spent spent 花费
+build built built 建造
+hear heard heard 听见
+sell sold sold 卖
+pay paid paid 支付
+bite bit bitten 咬
+become became become 变成
+choose chose chosen 选择
+hold held held 握住
+hide hid hidden 躲藏
+feed fed fed 喂养`.split('\n')){
+ const [root,past,part,meaning]=row.split(' ')
+ for(const form of new Set((past+'/'+part).split('/'))){
+  if(form===root)continue
+  const kind=[past.split('/').includes(form)&&'过去式',part.split('/').includes(form)&&'过去分词'].filter(Boolean).join(' / ')
+  verbForms[form]={root,kind,meaning}
+ }
+}
+for(const form of ['am','is','are','being','has','does','goes']){
+ const root=({has:'have',does:'do',goes:'go'})[form]||'be'
+ verbForms[form]={root,kind:form==='being'?'现在分词':'一般现在时',meaning:words[root]||words[form]}
+}
+function wordInfo(k){
+ if(verbForms[k])return verbForms[k]
+ const known=a=>Object.prototype.hasOwnProperty.call(words,a)
+ const candidates=k.endsWith('ing')||k.endsWith('ed')?
+  [k.replace(/ied$/,'y'),k.replace(/(.)\1(ing|ed)$/,'$1'),k.replace(/(ing|ed)$/,''),k.replace(/(ing|ed)$/,'e')]:
+  [k.replace(/'s$/,''),k.replace(/ies$/,'y'),k.replace(/s$/,''),k.replace(/es$/,'')]
+ const root=k==='used'?'use':candidates.find(a=>a!==k&&a.length>=2&&known(a))
+ if(root&&!/(?:'s)$|^(bed|seed|stares|news|his|this|us|as|was|its|hers|ours|theirs|yours|always|sometimes|morning|evening|spring|thing|something|everything|interesting|building|clothes|glasses|chinese|christmas)$/.test(k))
+  return {root,kind:'原形参考',meaning:words[root]}
+ return {meaning:known(k)?words[k]:''}
+}
 function lookup(w){
- let k=w.toLowerCase().replaceAll('’',"'"),base=[k,k.replace(/'s$/,''),k.replace(/ies$/,'y'),k.replace(/s$/,''),k.replace(/es$/,''),k.replace(/(ing|ed)$/,''),k.replace(/(ing|ed)$/,'e'),k.replace(/(.)\1ing$/,'$1')].find(a=>Object.hasOwn(words,a))
+ const k=w.toLowerCase().replaceAll('’',"'"),{root,kind,meaning}=wordInfo(k)
+ const gloss=k==='bought'?'买；买来的':Object.prototype.hasOwnProperty.call(words,k)?words[k]:meaning
  d.v[k]=(d.v[k]||0)+1
  if(d.run&&!d.run.done&&$('#question'))d.run.help=true
- save();modal(`<h2>${w}</h2><p>${base?(base!==k?'原形参考：'+base+' · ':'')+words[base]:'本地词典暂未收录，可试听读音。'}</p><button onclick="speak(this.previousElementSibling.previousElementSibling.textContent)">▶ 朗读</button>　已记入生词本`)
+ save();modal(`<h2>${w}</h2>${root?`<p>${kind==='原形参考'?kind:'原形'}：<b>${root}</b> · ${meaning}${kind==='原形参考'?'':`<br>词形：${kind}`}</p>`:''}<p>${gloss||'本地词典暂未收录，可试听读音。'}</p><button onclick="speak(pop.querySelector('h2').textContent)">▶ 朗读</button>　已记入生词本`)
 }
 const norm=s=>s.toLowerCase().replace(/[’‘]/g,"'").replace(/[.,!?，。！？]/g,'').trim().replace(/\s+/g,' ')
 function question(){return byId(r.ids[r.i])}
