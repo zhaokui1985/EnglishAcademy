@@ -860,6 +860,58 @@ function previewSave(file){
  modal('选择目标档位',`<p>来源：${x.nickname||'小信使'} · ${jobs[x.job][0]} · Lv.${1+Math.floor(x.xp/30)}<br>金币 ${x.gold} · 宝石 ${x.gems}</p>`,[...actions,['取消',portableMenu]])
 }
 
+const roleJewels=['#ff6449','#b891ff','#52e5a2','#ec75ba','#ffe380','#55edff']
+function kitEye(x,j,ink){
+ oval(x,9,5.6,7.8,ink)
+ oval(x,12,3.7,3.4,roleJewels[j])
+ oval(x,9,3,4,ink)
+ oval(x-1.6,5.8,2.2,2.1,milk)
+ oval(x+2,12,1,1,milk)
+}
+function kitPin(j){
+ at(-29,-9,1,()=>{
+  egg(0,0,7,7,'#ffd887',plum,2)
+  path('M0 -6L5 0 0 6 -5 0Z',roleJewels[j],plum,1)
+  oval(-1,-2,1.6,1.2,milk)
+ })
+}
+function kitHead(j,cloth,armor){
+ const gold='#ffdb86',gem=roleJewels[j]
+ if(j===0){
+  path('M-12 -31Q-22 -68 -53 -39L-39 -40 -44 -27Q-27 -41 -17 -23Z',cloth,plum,3)
+  path('M-37 3Q-43 -43 0 -40Q35 -39 38 -6L5 -15Z',armor,plum,3)
+  path('M-8 -39L3 -42 12 -14 4 -7 -3 -15Z',gold,plum,2)
+ }else if(j===1){
+  path('M-32 -20Q-17 -68 27 -61L44 -48 23 -51 33 -17Z',cloth,plum,3)
+  egg(0,-19,46,8,cloth,plum,3)
+  line(gold,3,-25,-28,0,-25,27,-29)
+  sparkle(8,-27,.8);line(gold,2,41,-48,41,-37);egg(41,-35,4,5,gem,plum,1)
+ }else if(j===2){
+  path('M-38 2Q-44 -40 -5 -39L44 -30 17 -23 35 -12Q0 -25 -38 2Z','#22795e',plum,3)
+  path('M-30 -11Q-58 -24 -53 -51Q-29 -43 -30 -11Z',gem,plum,2)
+  line(gold,2,-46,-40,-30,-12)
+ }else if(j===3){
+  path('M-34 17Q-58 -18 -14 -49L28 -37Q47 -23 35 8Q22 -39 -17 -11Z','#463267',plum,3)
+  line(gem,3,-36,-3,-15,-18,9,-21,31,-11)
+ }else if(j===4){
+  for(const s of [-1,1])at(s*26,-16,1,()=>{
+   c.scale(s,1);path('M0 0Q21 -5 21 -32L9 -24 8 -30 -4 -10Z',milk,plum,2)
+   line(gold,2,0,-3,14,-19)
+  })
+ }else{
+  path('M-34 -10Q-33 -46 5 -40L31 -29 39 -17Z','#365274',plum,3)
+  for(const s of [-1,1])egg(s*34,-1,7,13,gem,plum,3)
+ }
+ line(gold,2,-28,-10,3,-17,27,-13)
+}
+function kitBoot(x,y,s){
+ at(x,y,1,()=>{
+  c.scale(s,1)
+  path('M-8 0L-10 -14 11 -18 8 -7 14 -3 10 3Z',kitTint(4,'#47af87'),plum,2)
+  line('#ffdf85',2,-7,-11,8,-14)
+  if(academyStyle('boot')===2)path('M6 -8L16 -18 14 -9 8 -5Z',milk,plum,1)
+ })
+}
 function kitTint(slot,fallback){
  const tint=academyStyle(({0:'hat',1:'coat',4:'boot',2:'blade'})[slot])
  if(tint)return tint===1?'#39bf92':'#56bdff'
@@ -870,6 +922,12 @@ function kitTint(slot,fallback){
 }
 function kitBack(t,walk){
  const flap=Math.sin(t*4),wing=academyStyle('wing')
+ const suit=academySuit()
+ if(suit){
+  c.beginPath();c.ellipse(0,-4,39+flap*2,7,0,0,Math.PI*2)
+  c.strokeStyle=suit===1?'#ffdf85':'#7efaff';c.lineWidth=2;c.stroke()
+  for(const s of [-1,1])sparkle(s*34,-16+s*flap*6,.46)
+ }
  if(wing)for(const s of [-1,1])at(s*14,-43,1,()=>{
   c.scale(s,1);c.rotate(flap*.15+(walk?.3:0))
   path('M0 0 Q32 -8 55 -55 Q62 -28 46 -15 L54 -19 Q47 0 29 4 L40 6 Q23 20 0 5Z',wing===1?'#efffff':'#ff763a',wing===1?'#518bcd':'#962743',3)
@@ -948,7 +1006,7 @@ async function academyRedeem(){
 }
 function academyCloset(){
  const owned=saved.collection??={},style=saved.styleKit??={}
- const actions=[['输入奖励码',async()=>{await academyRedeem();academyCloset()},true]]
+ const actions=[['试衣间 · V3',()=>fittingRoom(),true],['输入奖励码',async()=>{await academyRedeem();academyCloset()}]]
  for(const [k,count] of Object.entries(owned)){
   if(!count)continue
   const i=Number(k),[icon,name,,,type,value,cap]=catalog[i],on=style[type]===i
@@ -972,6 +1030,34 @@ function academyCloset(){
  }
  modal('学习收藏',`<canvas id="portrait" width="232" height="288"></canvas><p>生命 ${life}/${maxHP()} · 星龙亲密度 ${saved.growth.bond}/10</p><small>外观覆盖同部位装备，卸下后恢复。穿齐学徒 / 智慧四件分别加 1 / 2 生命。家园装饰请在家园查看。</small><br>`,[...actions,['返回',closePanel]])
  renderPortrait()
+}
+function fittingRoom(draft={...saved.styleKit},original=false){
+ const slots=['hat','coat','boot','blade','wing','scarf','halo']
+ const current=saved.styleKit
+ const pieces=catalog.map((item,i)=>i).filter(i=>slots.includes(catalog[i][4]))
+ const missing=pieces.filter(i=>draft[catalog[i][4]]===i&&!saved.collection[i])
+ const actions=[]
+ const change=patch=>fittingRoom({...draft,...patch})
+ if(!missing.length)actions.push(['保存搭配',()=>{
+  saved.styleKit=draft;life=Math.min(life,maxHP());save();academyCloset()
+ },true])
+ actions.push(['取消',academyCloset],[original?'查看试穿':'对比原装',()=>fittingRoom(draft,!original)])
+ for(const n of [1,2]){
+  const set={}
+  for(const i of pieces){
+   const [,,,,k,v]=catalog[i]
+   if(slots.indexOf(k)<4&&v===n)set[k]=i
+  }
+  actions.push([n===1?'学徒全套':'智慧全套',()=>change(set)])
+ }
+ actions.push(['显示原装备',()=>change(Object.fromEntries(slots.map(k=>[k,null])))])
+ for(const i of pieces){
+  const [icon,name,,,k]=catalog[i],on=draft[k]===i
+  actions.push([`${on?'✓ ':''}${icon} ${name}${saved.collection[i]?'':' · 试穿'}`,()=>change({[k]:on?null:i}),on])
+ }
+ modal('试衣间 · '+(original?'原装':'试穿'),`<canvas id="portrait" width="232" height="288" style="width:145px;height:auto"></canvas><p>${missing.length?'尚未获得：'+missing.map(i=>catalog[i][1]).join('、'):'保存后生效，保留原装备属性。'}</p>`,actions)
+ try{if(!original)saved.styleKit=draft;renderPortrait()}
+ finally{saved.styleKit=current}
 }
 function academyStyle(k){return catalog[saved.styleKit?.[k]]?.[5]||0}
 function academySuit(){
@@ -1654,7 +1740,7 @@ $('atlas').onclick=()=>{
   $('routes').append(b)
  })
 }
-const styles=[['蜜桃白','蜜糖棕','深栗色'],['栗子发','银蓝发','莓果发'],['兔耳帽','星巫帽','猫耳帽'],['青柠邮差','紫罗兰','暖阳骑士'],['无武器','流星杖','水晶剑']]
+const styles=[['蜜桃白','蜜糖棕','深栗色'],['栗子发','银蓝发','莓果发'],['职业帽','星巫帽','猫耳帽'],['青柠邮差','紫罗兰','暖阳骑士'],['无武器','流星杖','水晶剑']]
 // MapleGallery class portraits, one set per job, cycled as outfits.
 const jobOutfits=[
  ['ms_hero','ms_demonslayer','ms_aran'],
@@ -2552,7 +2638,7 @@ function drawHero(j,t,walk,air,action,preview=false){
   const x=side*(10+step*14),y=-7-(air?9+side*5:Math.max(0,side*Math.cos(t*14))*Number(walk)*10)
   line(ink,13,side*8,-28,x,y)
   const boot=equipped&&(saved.worn[4]!=null||academyStyle('boot'))
-   if(boot)box(x-9,y-11,18,14,3,kitTint(4,'#47af87'))
+   if(boot)kitBoot(x,y,side)
    egg(x,y,11,7,boot?kitTint(4,'#47af87'):side<0?'#51304a':'#884451',ink,2)
   line(gold,2,x-5,y-3,x+4,y-3)
  }
@@ -2584,11 +2670,12 @@ function drawHero(j,t,walk,air,action,preview=false){
   path('M-29 8 Q-37 -31 0 -31 Q35 -31 36 0 L21 -9 L18 -2 L7 -12 Q0 0 -13 1 L-10 -8Z',hair,ink,2)
   for(const x of [-8,17]){
    if(t%3.8<.13)line(ink,3,x-4,9,x+4,9)
-   else{oval(x,9,5,7,ink);oval(x-1,6,2,2,milk)}
+   else kitEye(x,j,ink)
    oval(x+(x<0?-6:6),16,5,2,'#f39489')
   }
   path('M1 18 Q5 22 10 17',null,ink,2)
-  if(equipped&&academyStyle('hat')){egg(0,-21,33,6,kitTint(0,cloth),ink,2)}else if(mage||look[2]===1){
+  if(equipped&&academyStyle('hat')){egg(0,-21,33,6,kitTint(0,cloth),ink,2)}else if(look[2]===0&&!(equipped&&rank(0)))kitHead(j,cloth,armor)
+  else if(mage||look[2]===1){
    path('M-33 -20 Q-22 -64 20 -67 L38 -56 L19 -55 L34 -18Z',cloth,ink,3)
    egg(0,-20,47,9,cloth,ink,3);sparkle(0,-25,1)
    line(gold,2,35,-56,37,-46);egg(37,-43,4,4,light,ink,1)
@@ -2597,12 +2684,12 @@ function drawHero(j,t,walk,air,action,preview=false){
    path('M-6 -35 Q-19 -61 -44 -38 L-30 -39 L-34 -29Z',cloth,ink,3)
    line(gold,4,-30,-9,5,-20,31,-13)
   }
-  if(!(equipped&&academyStyle('hat'))&&look[2]!==1)for(const d of [-1,1])at(d*23,-30,.72,()=>{
+  if(!(equipped&&academyStyle('hat'))&&(look[2]===2||look[2]===0&&j===0))for(const d of [-1,1])at(d*23,-30,.72,()=>{
    c.rotate(d*.35+step*.15)
    if(look[2]===2)path('M-12 0 L0 -24 L12 0Z',milk,ink,3)
    else{egg(0,-11,8,18,milk,ink,3);egg(0,-12,4,12,'#ffa7aa')}
   })
-  kitCrown(j,t,equipped,cloth)
+  kitCrown(j,t,equipped,cloth);kitPin(j)
  })
  at(23-step*9+hit*12,-35-wind*14,1,()=>{
   c.rotate(-wind*.85+hit*(mage?.53:1.34)+step*.12)
