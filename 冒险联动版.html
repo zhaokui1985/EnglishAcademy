@@ -508,6 +508,7 @@ function gearProfile(worn=saved.worn){
  p.speed+=p.agility*2
  p.crit=Math.min(60,p.crit+p.luck+Math.floor(p.agility/2))
  p.impact+=p.luck
+ skillGear(p,worn)
  return p
 }
 function profileLine(){
@@ -534,6 +535,8 @@ function compareRelic(id,slot=null){
   const change=(v,label)=>`<b class="${v>0?'gearGain':v<0?'gearLoss':''}">${label}</b>`
   const diff=['attack','magic','hp','crit','impact','boss','speed','range','guard','heal']
    .filter(k=>after[k]!==now[k]).map(k=>change(after[k]-now[k],relicLine([k,after[k]-now[k]])))
+  const preview=skillComparison(now,after)
+  if(preview)lines.push(`<details><summary>换装前后 · 技能对比</summary>${preview}</details>`)
   const replacingBoth=suit(id)||suit(saved.worn[s])
   const previous=[...new Set((replacingBoth?[1,3]:[s]).map(pos=>saved.worn[pos]).filter(n=>n!=null))]
   lines.push(`${replacingBoth?'上下装':slots[s]} · ${previous.map(itemName).join('、')||'空位'} → ${diff.join('，')||'战斗属性不变'}`)
@@ -828,6 +831,7 @@ function previewSave(file){
  check(Array.isArray(x.gearRecords)&&Array.isArray(x.worn)&&Array.isArray(x.bag)&&Array.isArray(x.points))
   if(x.look)check(Array.isArray(x.look)&&x.look.length===5&&x.look.every(v=>int(v,2)))
   if(x.dyes)check(Array.isArray(x.dyes)&&x.dyes.length===5&&x.dyes.every(v=>int(v,dyePalette.length-1)))
+  if(x.skillRanks)check(Array.isArray(x.skillRanks)&&x.skillRanks.length<=6&&x.skillRanks.every(row=>row==null||Array.isArray(row)&&row.length===8&&row.every(v=>int(v,10)&&v>=1)))
  if(x.styleKit)for(const [key,id] of Object.entries(x.styleKit))check(id==null||int(id,catalog.length-1)&&catalog[id][4]===key&&x.collection?.[id]>0)
  if(x.collection)for(const [id,n] of Object.entries(x.collection))check(int(+id,catalog.length-1)&&String(+id)===id&&int(n))
  if(x.sailing)check(int(x.sailing.g,6)&&Number.isFinite(x.sailing.x))
@@ -1132,6 +1136,101 @@ function weaponTrail(j,p,hit){
  })
 }
 
+// Derived from the equipped item so old drops and previews receive the same affix.
+function skillAffix(it){
+ if(!it||!(it.grade>=2))return null
+ const key=it.part??it.base
+ return {id:[0,4,1,3,5,7,2,6][(key+(it.setId||0))%8],pct:it.grade*5}
+}
+function affixText(it){
+ const a=skillAffix(it)
+ if(!a)return ''
+ const weapon=it.profession!=null&&it.positions.includes(2)&&it.grade>=4
+ return ` · ${abilities()[a.id][0]}效果 +${a.pct}%`+(weapon?' · '+weaponGift(it.profession):'')
+}
+function weaponGift(j){
+ return ['重击震波：技能打断 1 秒','冰焰：攻击技能冻结 1.5 秒','穿透：技能射程 +90，追加目标','背刺：技能附加 35% 追击','圣光：攻击技能回血 2','爆破：技能范围 +100，追加目标'][j]
+}
+function skillRank(id){return saved.skillRanks?.[saved.job]?.[id]||1}
+function rankCost(id){return 5*skillRank(id)}
+function raiseSkill(id){
+ const lv=skillRank(id),cost=rankCost(id)
+ if(lv>=10||level()<abilities()[id][3])return
+ if(saved.gold<cost)return alert('金币不足，还差 '+(cost-saved.gold)+' 金币。')
+ if(!confirm(`花费 ${cost} 金币将${abilities()[id][0]}升至 ${lv+1} 级？`))return
+ saved.skillRanks??=[]
+ saved.skillRanks[saved.job]??=Array(8).fill(1)
+ saved.skillRanks[saved.job][id]=lv+1
+ saved.gold-=cost;save();training(id)
+}
+function skillGear(p,worn){
+ const bonuses=Array(8).fill(0)
+ for(const id of new Set(worn)){
+  const a=skillAffix(items[id])
+  if(a)bonuses[a.id]+=a.pct
+ }
+ const w=items[worn[2]]
+ p.mods={bonuses,legend:w?.grade>=4&&w.profession===saved.job,
+  two:p.counts.filter(n=>n>=2).length,
+  four:p.counts.filter(n=>n>=4).length,
+  six:p.counts.filter(n=>n>=6).length}
+}
+function mastery(id,p=gearProfile(),field=false,lv=skillRank(id)){
+ const j=saved.job,[,,cd,,kind,mult,magic]=abilities()[id]
+ const {bonuses,legend,two,four,six}=p.mods
+ const attribute=[p.strength,p.mind,p.agility+p.crit/4,p.luck+p.impact/4,p.guard+p.hp/3,p.mind+p.strength][j]
+ const pct=(lv-1)*5+Math.min(60,bonuses[id])+two*5+six*15+Math.min(20,Math.floor(attribute))
+ const scale=1+pct/100
+ const cdr=Math.min(.45,.015*(lv-1)+four*.08+(j===1?Math.min(.15,p.mind*.01):0))
+ const cooldown=Math.max(1,(cd-(field?saved.growth.ranks[4]*.4:id===0?saved.points[0]:0))*(1-cdr))
+ const attack=['strike','aoe','ulti'].includes(kind)
+ const boost=Math.min(1,(p.attack+p.magic)/300+p.guard*.025+p.speed/1200)
+ const duration=base=>Math.round(base*(1+Math.min(.8,pct/150+boost*.35))*10)/10
+ const heal=n=>n?Math.max(n,Math.round((n+p.heal*.5+p.guard*.2+p.magic*.025)*scale)):0
+ const dashBase=field?classReach(j,id)*(j===2?-1:1):(({0:{0:206},1:{2:210},2:{2:-156},3:{2:185},4:{2:0},5:{2:0}}[j]||{})[id]??220)
+ const dash=Math.round(dashBase*(1+Math.min(.5,pct/200+boost*.2)))
+ const reach=classReach(j,id)+p.range+(attack&&legend?(j===2?90:j===5?100:0):0)
+ const guard=duration(id===0?(j===3?6:5):j===4?4:3)
+ const raw=(magic?p.magic:p.attack)*mult*scale
+ const follow=legend&&j===3?Math.round(raw*.35):0
+ const damage=Math.round(raw)+follow
+ const interrupt=Math.max(id===5&&[0,1,5].includes(j)?(j===1?3:2):id===1&&[1,5].includes(j)?2:0,legend?(j===0?1:j===1?1.5:0):0)
+ const recovery=heal(kind==='heal'?mult:kind==='buff'?[2,3,0,0,3,0][j]:attack?((id===1&&j===2?1:0)+(j===4?(id===7?2:0)+(legend?2:0):0)):0)
+ const buff=duration(8),control=duration(5),protection=duration(1.2)
+ const blast=legend&&[2,5].includes(j)&&attack
+ const extra=[interrupt?`打断 ${interrupt} 秒`:'',recovery?`回复 ${recovery}`:'',blast?'追加目标':'',follow?`含追击 ${follow}`:''].filter(Boolean)
+ const text=attack?`${magic?'魔攻':'物攻'} × ${mult} · 伤害 ${damage} · 射程 ${reach}${extra.length?' · '+extra.join(' · '):''}`:
+  kind==='guard'?`免伤 ${guard} 秒`:kind==='control'?`冻结 ${control} 秒`:
+  kind==='dash'?`位移 ${Math.abs(dash)} · 保护 ${protection} 秒`:
+  kind==='heal'?`回复 ${recovery} 生命 · 保护 ${protection} 秒`:
+  j===4?`回复 ${recovery} · 免伤 ${guard} 秒`:j===2&&id===0?`射程 +90，持续 ${buff} 秒`:
+  `伤害 +20%，持续 ${buff} 秒${recovery?' · 回复 '+recovery:''}`
+ return {attack,damage,reach,dash,heal,recovery,interrupt,control,guard,buff,protection,blast,pct,
+  cooldown:Math.round(cooldown*10)/10,text}
+}
+function skillPanel(id){
+ const p=gearProfile(),lv=skillRank(id),field=!!voyage?.battle,m=mastery(id,p,field)
+ const {bonuses,two,four,six,legend}=p.mods
+ const next=lv<10?mastery(id,p,field,lv+1):null
+ return `<b>${abilities()[id][0]} · 技能 ${lv}/10</b> · 冷却 ${m.cooldown} 秒<br>${m.text}
+ <br><small>词条 +${Math.min(60,bonuses[id])}%（上限 60%） · 套装增效 +${two*5+six*15}% · 套装减冷却 ${four*8}%
+ ${legend?'<br>传说专武 · '+weaponGift(saved.job):''}
+ ${next?`<br>下一级：${next.text} · 冷却 ${next.cooldown} 秒`:''}
+ <br>伤害为暴击、增益及敌方防御前的单目标值。秘境内位移只提供保护。</small>`
+}
+function skillComparison(p,q){
+ return abilities().map(([name],id)=>{
+  const a=mastery(id,p,!!voyage?.battle),b=mastery(id,q,!!voyage?.battle)
+  const label=m=>(m.attack?`伤害 ${m.damage} / 射程 ${m.reach}`:m.text)+`，${m.cooldown}秒`
+  return label(a)===label(b)?'':`${name}：${label(a)} → ${label(b)}`
+ }).filter(Boolean).join('<br>')
+}
+function novaStats(){
+ const p=gearProfile()
+ return {radius:240+Math.min(130,Math.round(p.range+(p.attack+p.magic)/3+20*p.mods.six)),
+  grace:3+Math.min(3,Math.floor((p.guard+p.hp/4)/2)*.5),heal:mastery(1,p).heal(2)}
+}
+
 async function academyRedeem(){
  const code=(prompt('学习奖励 · 角色 '+profile+' 号\n请输入英语训练营的 16 位奖励码')||'').replace(/[-\s]/g,'').toUpperCase()
  if(!code)return
@@ -1326,7 +1425,7 @@ function equipment(){
 function useBattleSkill(i,round){
  skillUsed=true
  block=[0,3].includes(saved.job);cut=[1,5].includes(saved.job)
- if(saved.job===4)life=Math.min(maxHP(),life+4)
+ if(saved.job===4)life=Math.min(maxHP(),life+mastery(1).recovery)
  battle(i,round,`<span class="spellBurst">✦ ${job()[3]} · ${job()[4]}</span>`)
 }
 function battle(i,round=0,note=''){
@@ -1566,7 +1665,13 @@ function training(selected=0){
   modal(`${name} · 技能库`,`
   <div>${combatRoles[saved.job][0]} · 普攻距离 ${classReach(saved.job,-1)} · 间隔 ${combatRoles[saved.job][2]} 秒</div>
  <div id="skillList"></div>
-  <div id="skillInfo">${kindIcon[chosen[4]]||'✦'} ${chosen[0]} · Lv.${chosen[3]}${locked?' <b>未解锁</b>':' 已解锁'} · 冷却 ${chosen[2]} 秒 · ${voyage?.battle?fieldSkillNote(saved.job,selected):chosen[1]}</div>
+  <div id="skillInfo">${locked?'角色 Lv.'+chosen[3]+' 解锁 · ':''}${skillPanel(selected)}
+  <br>金币 ${saved.gold} ${locked?'':skillRank(selected)===10?'已满级':`<button id="rankUp" onclick="raiseSkill(${selected})">升级 · ${rankCost(selected)} 金币</button>`}
+  <details><summary>V5 · 装备与技能规则</summary>
+  稀有及以上装备附带技能词条。同套 2 件技能增效 5%，4 件冷却缩短 8%，6 件再增效 15%。同档叠加，总冷却减幅上限 45%。<br>
+  职业加成：${['力量','智力与冷却','敏捷与暴击','幸运与暴伤','减伤与生命','智力与力量'][saved.job]}。传说及以上专武：${weaponGift(saved.job)}。<br>
+  U 键大招：范围 ${novaStats().radius} · 护体 ${novaStats().grace} 秒。伤害受答题护盾限制。技能升级与重置加点互相独立。
+  </details></div>
  <div>点选技能，再点下方 4 个技能槽装配。经典战斗按 Q W R F，天空与冰雪战斗按 1 2 3 4 或点右侧圆钮释放。</div>
  <div id="skillSlots"></div>
  <div class="skillMeta">Lv.${lv}　经验 ${saved.xp%30}/30　技能点 ${spare()}　体魄 +${saved.points[1]}</div>`,[
@@ -1576,7 +1681,7 @@ function training(selected=0){
  list.forEach(([title],i)=>{
   const button=document.createElement('button')
   const l=lv<list[i][3]
-  button.innerHTML=`${kindIcon[list[i][4]]||'✦'} ${title}${l?`<small>Lv.${list[i][3]} 解锁</small>`:''}`
+  button.innerHTML=`${kindIcon[list[i][4]]||'✦'} ${title}${l?`<small>Lv.${list[i][3]} 解锁</small>`:`<small>${skillRank(i)}/10</small>`}`
   button.classList.toggle('locked',l)
   button.setAttribute('aria-pressed',i===selected)
   button.onclick=()=>training(i)
@@ -1632,7 +1737,7 @@ function miniMap(w){
  })
 }
 const job=()=>jobs[saved.job]
-let active=0,freezeTime=0,skillUsed=false,block=false,cut=false
+let combatBoost=0,active=0,freezeTime=0,skillUsed=false,block=false,cut=false
 function skillArt(){
  drawCasts()
  if(!active)return
@@ -1732,10 +1837,11 @@ addEventListener('keydown',e=>{
  if(e.code==='Space')e.preventDefault()
 })
 function resetActions(){
- casts=[];swing=0;active=0
+ casts=[];swing=0;active=combatBoost=0
  skillTick(0)
 }
 function skillTick(dt){
+ combatBoost=Math.max(0,combatBoost-dt)
  active=Math.max(0,active-dt);swing=Math.max(0,swing-dt)
  for(const bar of timers)for(let i=0;i<bar.length;i++)bar[i]=Math.max(0,bar[i]-dt)
  const skills=abilities(),lv=level()
@@ -1778,33 +1884,35 @@ function cast(slot=0){
  const offensive=kind==='strike'||kind==='aoe'||kind==='ulti'
  if(offensive&&swing)return
  if(id===2||id===0&&j===0){climbing=null;grabDelay=.3}
- timers[j][id]=id===0?sk[2]-saved.points[0]:sk[2]
+ const m=mastery(id)
+ timers[j][id]=m.cooldown
  if(offensive)strike(id)
  else{
   casts.push({id,x:px,y:py,dir:facing,age:0,duration:.65})
-  if(id===0){
-   active=[1,5,8,6,5,8][j];freezeTime=clock
-   if(j===0)shiftPlayer(facing*206)
-   if(j!==2&&j!==5)danger=0
-  }else if(id===1){
-   life=Math.min(maxHP(),life+4)
-  }else if(id===2){
-   grace=Math.max(grace,.9);danger=0
-   shiftPlayer([100,210,-156,185,0,0][j]*facing)
-   if(j!==1&&j!==3){
+  if(m.recovery)life=Math.min(maxHP(),life+m.recovery)
+  danger=0
+  const fieldActive=[1,5,8,6,5,8][j]
+  if(kind==='dash'){
+   grace=Math.max(grace,m.protection)
+   if(j===0)active=fieldActive
+   shiftPlayer(m.dash*facing)
+   if(id===2&&![1,3].includes(j)){
     v=Math.min(j===5?960:845,Math.sqrt(3640*Math.max(0,1080-py)))
     grounded=false
    }
-  }else if(kind==='guard'){
-   grace=Math.max(grace,2.6);danger=0;skillNotice('🛡️ 防护就绪')
-  }else if(kind==='heal'||kind==='buff'){
-   const add=kind==='heal'?3:2
-   life=Math.min(maxHP(),life+add);grace=Math.max(grace,1.1);danger=0;skillNotice(`✨ 恢复 ${add} 生命`)
   }else if(kind==='control'){
-   active=[1,5,8,6,5,8][j];freezeTime=clock;danger=0;grace=Math.max(grace,1);skillNotice('❄️ 控场发动')
-  }else if(kind==='dash'){
-   grace=Math.max(grace,1.2);danger=0;shiftPlayer(facing*220)
+   active=m.control;freezeTime=clock;grace=Math.max(grace,1)
+  }else if(kind==='guard'){
+   grace=Math.max(grace,m.guard)
+   if(j===3||j===4)active=Math.max(active,m.guard)
+  }else if(kind==='buff'){
+   if(id===0)active=m.buff
+   else combatBoost=m.buff
+   grace=Math.max(grace,1.1)
+  }else if(kind==='heal'){
+   grace=Math.max(grace,1.1)
   }
+  skillNotice(m.text)
  }
  skillTick(0)
 }
@@ -1815,8 +1923,8 @@ function strike(id=-1){
  if(!$('shade').hidden||swing)return
  const j=saved.job
  const kind=id>=0?abilities()[id][4]:''
- const distance=classReach(j,id)+stat('range')
- const reach=active&&j===2?Math.max(330,distance):distance
+ const distance=id<0?classReach(j,id)+stat('range'):mastery(id).reach
+ const reach=active&&j===2?distance+90:distance
  const target=findTarget(reach)
  const x=target<0?px+facing*reach:enemyX(target,clock)
  if(target>=0)facing=Math.sign(x-px)||facing
@@ -2228,7 +2336,7 @@ function forgeSlot(s,fromGear=false){
 }
 
 const itemName=id=>items[id].name
-const effect=id=>statNames[items[id].stat]+' +'+items[id].value+(attackBonus(id)?' · 攻击 +'+attackBonus(id):'')+relicEffect(items[id])
+const effect=id=>statNames[items[id].stat]+' +'+items[id].value+(attackBonus(id)?' · 攻击 +'+attackBonus(id):'')+relicEffect(items[id])+affixText(items[id])
 const suit=id=>items[id]?.positions.includes(1)&&items[id].positions.includes(3)
 const fitsJob=id=>items[id].profession==null||items[id].profession===saved.job
 saved.worn=slots.map((_,s)=>saved.worn?.[s]??null)
@@ -2615,7 +2723,7 @@ function patrol(dt){
  if(saved.drop&&(dropAge+=dt)>=1.1)collectDrop()
  grace=Math.max(0,grace-dt);flash=Math.max(0,flash-dt)
  if(active&&![2,5].includes(saved.job)){danger=0;return}
- const next=monsters.findIndex((_,i)=>alive(i)&&(i!==2||(!sealed()&&(area||saved.opened)))&&Math.abs(py-enemyAltitude(i))<64&&Math.abs(px-enemyX(i,clock))<108)
+ const next=monsters.findIndex((_,i)=>alive(i)&&!foes[i].stun&&(i!==2||(!sealed()&&(area||saved.opened)))&&Math.abs(py-enemyAltitude(i))<64&&Math.abs(px-enemyX(i,clock))<108)
  if(next!==attacker||grace||next<0){attacker=next;danger=0;return}
  danger+=dt
  if(danger<1)return
@@ -3091,7 +3199,7 @@ function tickEnemies(dt){
    }
    continue
   }
-  if(active&&saved.job===1)continue
+  if(active&&saved.job===1||foes[i].stun>0)continue
   const delta=px-m.x,dist=Math.abs(delta)
   const limit=fields[area].spawns[i].radius
   m.chasing=Math.abs(py-enemyAltitude(i))<96&&dist<(m.chasing?255:175)&&Math.abs(px-home)<limit+95&&!(active&&saved.job===3)
@@ -3723,10 +3831,23 @@ function dealBlow(i,id){
   chain=chainTime>0&&lastFoe===i?Math.min(12,chain+1):1
   chainTime=1.65;lastFoe=i
   const stats=gearProfile(),crit=chain%3===0||Math.random()*100<stats.crit
-  const def=id>=4?abilities()[id]:null
-  const base=def?(def[6]?stats.magic:stats.attack):(id<0?stats.attack:stats.magic)
-  const mult=def?def[5]:id===3?2.5:id===1?1.75:1
-  const amount=Math.round(base*mult*(crit?1.65+stats.impact/100:1)*(i===2?1+stats.boss/100:1))
+  const m=id>=0?mastery(id,stats):null
+  const base=m?m.damage:saved.job===1?stats.magic:stats.attack
+  const amount=Math.round(base*(combatBoost?1.2:1)*(crit?1.65+stats.impact/100:1)*(i===2?1+stats.boss/100:1))
+  if(m){
+   if(m.recovery)life=Math.min(maxHP(),life+m.recovery)
+   if(m.interrupt){f.stun=m.interrupt;f.wind=0}
+   if(m.blast||['aoe','ulti'].includes(abilities()[id][4])){
+    for(let k=0;k<3;k++){
+     if(k===i||!alive(k)||k===2&&!bossOpen()||foes[k].hp<=1)continue
+     if(Math.hypot(enemyX(k,clock)-px,py-enemyAltitude(k))>m.reach)continue
+     // Secondary hits must not open another quiz or skip a phase.
+     const loss=Math.min(foes[k].hp-1,Math.round(amount*(m.blast?.8:.55)))
+     foes[k].hp-=loss
+     numbers.push({target:k,x:enemyX(k,clock),y:345-enemyAltitude(k),amount:loss,crit:false,age:0})
+    }
+   }
+  }
   f.hp=Math.max(0,f.hp-amount)
   numbers.push({target:i,x:enemyX(i,clock),y:(i===2?304:365)-enemyAltitude(i),amount,crit,age:0})
   if(i!==2)scouts[i].dir=Math.sign(enemyX(i,clock)-px)||1
@@ -3758,6 +3879,7 @@ function tickCombat(dt){fadeFoes(dt)
  for(let i=0;i<3;i++){
   if(!alive(i)||i===2&&!bossOpen()||frozen)continue
   const f=foes[i],x=enemyX(i,clock)
+  if(f.stun>0){f.stun=Math.max(0,f.stun-dt);continue}
   f.age+=dt
   if(i!==2&&fields[area].spawns[i].type!=='fly')continue
   if(!f.hp||Math.abs(px-x)>425||py>235||active&&saved.job===3){f.wind=0;continue}
@@ -6429,8 +6551,9 @@ function drawRadar(a){
  for(const m of b.foes)if(m.vault||!cooldown(m.i))point(m.x,m.y+30,10,'#ff3d6c')
  point(a.x,a.y+22,12,'white');point(a.x,a.y+22,8,'#13c6bc')
 }
-const starfallRadius=240
+
 function castStarfall(a){
+ const nova=novaStats(),starfallRadius=nova.radius
  const b=a.battle,w=W/scale,left=fieldCamera(a,w)
  const nearby=m=>m.x>=left&&m.x<=left+w&&Math.hypot(m.x-a.x,m.y-a.y)<=starfallRadius
  const targets=[...b.pack,...b.foes].filter(m=>!m.dead&&nearby(m)&&(m.hunt||m.vault||!cooldown(m.i)))
@@ -6448,10 +6571,10 @@ function castStarfall(a){
  return true
  function strike(){
  saved.starReady=false;saved.starEnergy=0
- b.grace=3;b.shots=b.shots.filter(s=>!shots.has(s))
+ b.grace=Math.max(b.grace,nova.grace);b.shots=b.shots.filter(s=>!shots.has(s))
  if(!novaMotion.matches)b.shake=sword?.36:.18
  if(job===3)b.delay=.12
- if(job===4)life=Math.min(maxHP(),life+2)
+ if(job===4)life=Math.min(maxHP(),life+nova.heal)
  if(job===5){
   b.skill=Math.max(0,(b.skill||0)-1)
   if(b.cd)b.cd=b.cd.map(t=>Math.max(0,t-1))
@@ -6466,7 +6589,7 @@ function castStarfall(a){
   if(damage)huntNumber(m.x,m.y+85,damage,true)
   if(m.hunt&&!m.elite&&!m.hp)defeatScout(m,true)
  }
- skyHint(`${novaStyles[job][0]} · 护体 3 秒`)
+ skyHint(`${novaStyles[job][0]} · 护体 ${nova.grace} 秒`)
  save()
  }
 }
@@ -6474,7 +6597,7 @@ function drawStarfall(a){
  const b=a.battle
  if(saved.starReady){
   c.save();c.strokeStyle='#ffdf7399';c.lineWidth=2;c.setLineDash([9,12])
-  c.beginPath();c.arc(a.x,545-a.y,starfallRadius,0,2*Math.PI);c.stroke();c.restore()
+  c.beginPath();c.arc(a.x,545-a.y,novaStats().radius,0,2*Math.PI);c.stroke();c.restore()
   for(let i=0;i<4;i++){
    const t=b.time*3+i*Math.PI/2
    text('✦',a.x+Math.cos(t)*54,467-a.y+Math.sin(t)*32,21,'#fff087')
@@ -6508,7 +6631,7 @@ function skyAttack(skill){
  b.cd??=[0,0,0,0]
  const slot=skill===true?1:skill===false?-1:Number(skill)
  const def=slot>=0?skillOf(slot):null
- if(slot>=0&&!def)return
+ if(slot>=0&&(!def||level()<def[3]))return
  if(slot===1&&b.skill>0)return
  if(slot>=0&&slot!==1&&b.cd[slot]>0)return
  const hunt=huntLog()
@@ -6519,7 +6642,8 @@ function skyAttack(skill){
  const stats=gearProfile(),kind=def?def[4]:''
  const offensive=!def||kind==='strike'||kind==='aoe'||kind==='ulti'
  const j=saved.job,id=def?abilities().indexOf(def):-1,role=combatRoles[j]
- const reach=classReach(j,id)+stats.range+(b.eagle>b.time?90:0)
+ const mod=def?mastery(id,stats,true):null
+ const reach=(mod?mod.reach:classReach(j,id)+stats.range)+(b.eagle>b.time?90:0)
  const distance=m=>Math.abs(m.x-a.x)
  const m=b.foes.filter(f=>(f.vault||!cooldown(f.i))&&distance(f)<=reach&&a.y<120&&Math.abs(a.y-f.y)<122)
   .sort((u,v)=>distance(u)-distance(v))[0]
@@ -6528,7 +6652,7 @@ function skyAttack(skill){
  b.cast=slot===1
  b.end=m?m.x:a.x+a.dir*105
  const pack=b.pack.filter(f=>!f.dead&&distance(f)<=reach&&Math.abs(a.y-f.base)<(def?150:90))
-  .sort((u,v)=>distance(u)-distance(v)).slice(0,def?(kind==='ulti'?12:8):role[3])
+  .sort((u,v)=>distance(u)-distance(v)).slice(0,def?(kind==='ulti'?12:8)+(mod.blast?4:0):role[3])
  const nearest=m||pack[0]
  if(offensive&&!nearest){skyHint('向怪物靠近再攻击');return}
  if(offensive){b.end=nearest.x;a.dir=Math.sign(nearest.x-a.x)||a.dir}
@@ -6538,33 +6662,27 @@ function skyAttack(skill){
  }
  if(offensive)animateHero(b.end,m?m.y:nearest.base,!!def)
  if(slot>=0){
-  if(slot===1)b.skill=Math.max(1,def[2]-saved.growth.ranks[4]*.4)
-  else b.cd[slot]=Math.max(1,def[2]-saved.growth.ranks[4]*.4)
-  if(id===1&&offensive){
-   if(saved.job===0||saved.job===3)b.grace=Math.max(b.grace,2)
-   if(saved.job===1||saved.job===5)for(const f of [...pack,...(m?[m]:[])]){f.rest=2;f.wind=0;f.dash=0}
-   if(saved.job===2||saved.job===4)life=Math.min(maxHP(),life+(saved.job===4?3:1))
-  }
-  if(id===5&&[0,1,5].includes(j))interrupt(j===1?3:2)
-  if(j===4&&id===7)life=Math.min(maxHP(),life+2)
-  if(kind==='guard'){
-   const seconds=id===0?(j===3?6:5):j===4?4:3
-   b.grace=Math.max(b.grace,seconds);b.shots=[];skyHint(`护盾展开 · ${seconds} 秒内免疫伤害`);return
-  }
-  if(kind==='heal'||kind==='buff'){
-   if(j===2&&id===0){b.eagle=b.time+8;skyHint('鹰眼 · 8 秒内射程 +90');return}
-   if(kind==='buff'&&j!==4)b.boost=b.time+8
-   const heal=kind==='heal'?def[5]:j===2||j===5?0:j===0?2:3
-   life=Math.min(maxHP(),life+heal);b.grace=Math.max(b.grace,j===4?3:1.4)
-   skyHint(def[0]+(heal?` · 恢复 ${heal} 生命`:'')+(b.boost>b.time?' · 伤害 +20%':''));return
-  }
-  if(kind==='control'){interrupt(5);b.grace=Math.max(b.grace,1.2);skyHint('冰冻 · 范围内敌人停止攻击 5 秒');return}
-  if(kind==='dash'){
-   if(!a.vault)a.x=Math.max(dock(a.i)-1075,Math.min(dock(a.i)+4950,a.x+a.dir*classReach(j,id)*(j===2?-1:1)))
-   fx.x=a.x;b.grace=Math.max(b.grace,1.2);return
+  if(slot===1)b.skill=mod.cooldown
+  else b.cd[slot]=mod.cooldown
+  if(mod.recovery)life=Math.min(maxHP(),life+mod.recovery)
+  if(mod.interrupt)interrupt(mod.interrupt)
+  if(id===1&&offensive&&[0,3].includes(j))b.grace=Math.max(b.grace,2)
+  if(!offensive){
+   if(kind==='guard'||kind==='buff'&&j===4){
+    b.grace=Math.max(b.grace,mod.guard);b.shots=[]
+   }else if(kind==='buff'){
+    if(j===2&&id===0)b.eagle=b.time+mod.buff
+    else b.boost=b.time+mod.buff
+   }else if(kind==='control')interrupt(mod.control)
+   else if(kind==='dash'){
+    if(!a.vault)a.x=Math.max(dock(a.i)-1075,Math.min(dock(a.i)+4950,a.x+a.dir*mod.dash))
+    fx.x=a.x
+   }
+   if(kind!=='buff')b.grace=Math.max(b.grace,mod.protection)
+   skyHint(mod.text);return
   }
  }
- const force=(def?(def[6]?stats.magic:stats.attack)*def[5]:j===1?stats.magic:stats.attack)*(huntBuff('power')?1.2:1)*(b.boost>b.time?1.2:1)
+ const force=(mod?mod.damage:j===1?stats.magic:stats.attack)*(huntBuff('power')?1.2:1)*(b.boost>b.time?1.2:1)
  if(pack.length)hitPack(a,pack,force,stats)
  if(!m||!$('shade').hidden)return
   const critical=Math.random()<.16+stats.crit/100+comboCrit()
@@ -6732,7 +6850,7 @@ const huntBuff=key=>huntLog().bonus[key]>Date.now()
 const huntXP=n=>gain(n*(huntBuff('xp')?2:1))
 function huntGuide(){
  modal('云海猎场',`<p>每站右侧有 8 只小怪。靠近梯子或绳索，用 ↑↓、W/S 或摇杆攀爬。按住 J 攻击至多 3 只，K 最多 8 只。</p>
-  <p>⚡ 普通题 +25、精英 +40、守卫 +50，战斗连对额外 +5。满 100 按 U 或点「${novaName()}」，攻击身边 ${starfallRadius} 范围内的敌人、清除附近飞弹、护体 3 秒。精英和守卫仍须答题破盾。</p>
+  <p>⚡ 普通题 +25、精英 +40、守卫 +50，战斗连对额外 +5。满 100 按 U 或点「${novaName()}」，攻击身边 ${novaStats().radius} 范围内的敌人、清除附近飞弹、护体 ${novaStats().grace} 秒。精英和守卫仍须答题破盾。</p>
   <small>小地图：青色是自己，红色是敌人，金色是精英或星星，紫色是星门。点击打开传送路线。</small>
   <p>每轮击败 3～5 只普通怪挑战一题。金色精英答对必掉装备，守卫需用英语魔法破盾。暗影骑士 3 层，天空巨龙 5 层。</p>
   <p>每连对一题暴击率 +2 个百分点，上限 +10。单元营地可切换小怪题库、复习到期错题。</p>
