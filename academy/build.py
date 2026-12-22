@@ -180,11 +180,6 @@ if generated not in game:
 from upgrade import upgrade
 g=upgrade(game,base,read,js(catalog),js(hashes))
 (out/'冒险联动版.html').write_text(g,encoding='utf8')
-for i,f in enumerate(sorted(root.glob('苏*.pdf'))):shutil.copyfile(f,out/['五下.pdf','五上.pdf'][i])
-mat6=out/'6年级英语资料'
-for i in (3,7):
-    src=next(mat6.glob(f'专题{i:02}*.pdf'))
-    shutil.copyfile(src,out/f'六上{i}.pdf')
 html=read(base/'index.html').replace('/*ARCHIVE*/',read(base/'archive.js'))
 clue='function markHints(root){const comic=null,tokens=[];\n'+game[game.index(' for(const container of comic?'):game.index(" if(!picks.length)root.classList.add('redClue')")]+'}\nfunction clueFallback(root){if(!root.querySelector(".redClue"))root.classList.add("redClue")}'
 html=html.replace('/*DATA*/',f'const bank={js(bank)},words={js(words)},tickets={js(codes)},catalog={js(catalog)};\n{clue}')

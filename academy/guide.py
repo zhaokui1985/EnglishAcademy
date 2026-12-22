@@ -71,7 +71,7 @@ for name,role,paths,skills,nova,a,b,c,suit in rows:
     html+='</table></section>'
 (out/'职业与换装图鉴.html').write_text(html+'</html>',encoding='utf8')
 with ZipFile(root/'EnglishAcademy-V5-Trial.zip','w',ZIP_DEFLATED) as z:
-    for name in ['开始训练.html','冒险联动版.html','职业与换装图鉴.html','五上.pdf','五下.pdf','六上3.pdf','六上7.pdf']:
+    for name in ['开始训练.html','冒险联动版.html','职业与换装图鉴.html']:
         if (out/name).is_file():z.write(out/name,'英语训练营/'+name)
     z.write(root/'Adventure-V22.html','旧版导出工具/Adventure-V22.html')
     z.write(root/'EnglishAdventure-OpenSource/LICENSE','LICENSE')
