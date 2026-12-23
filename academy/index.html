@@ -39,9 +39,81 @@ function home(){
  show(tabs()+`<section class="hero"><svg viewBox="0 0 320 200"><circle cx="167" cy="118" r="94" fill="#337866"/><path d="M60 200L82 80L144 102L214 75L270 200" fill="#ffbf5f"/><ellipse cx="156" cy="145" rx="77" ry="58" fill="#ffcf79"/><g fill="#fff8dc"><circle cx="121" cy="134" r="37"/><circle cx="190" cy="134" r="37"/></g><g fill="#193d36"><circle cx="130" cy="134" r="11"/><circle cx="181" cy="134" r="11"/></g><path d="M144 150L167 150L155 164Z" fill="#e47738"/><path d="M50 160L155 186L263 155V200H50" fill="#9ee0c1"/><text x="240" y="70" fill="#ffe395" font-size="40">✦</text></svg><small>DAILY PRACTICE　/　${d.g} · ${a.length} 题</small><h1>今天，学一点新知识。</h1><p>今日已练 ${day().n} 题　·　独立答对 ${day().first} 题</p><button class="coin" onclick="start(current())">混合训练　→</button> ${d.run?'<button class="on" onclick="quiz()">继续上次训练</button>':''}</section>
   ${rewardProgress()}
   ${d.g==='六上'?'<p class="muted">六上试玩版 · 已修订部分答案。专题 04、05、06、07、09 尚未收齐，部分看图题暂缺配图。</p>':''}
-  ${backupReminder()}${wish()}<div class="row"><h2 class="fill">选择专项</h2><a href="职业与换装图鉴.html" target="_blank">职业图鉴与存档说明</a></div>
+  ${backupReminder()}${wish()}${plan40()}<div class="row"><h2 class="fill">选择专项</h2><a href="职业与换装图鉴.html" target="_blank">职业图鉴与存档说明</a></div>
  <div class="grid">${groups.map((t,i)=>{let b=a.filter(x=>x.t===t),n=b.filter(x=>log(x).master).length;return `<button class="tile" onclick="start(current().filter(x=>x.t===groups[${i}]))"><span class="tag">${String(i+1).padStart(2,'0')}　/　${b[0].s.split(' · ')[0].replace(/ \d+-\d+/,'')}</span><b>${t}</b><progress value="${n}" max="${b.length}"></progress><small>独立答对 ${n} / ${b.length}　　开始练习 →</small></button>`}).join('')}</div><p class="muted">自动批改范围以专项列表为准。进度保存在当前浏览器。</p>`)
 }
+// review40:start
+// Calendar days, not elapsed hours: a practice session near midnight still counts.
+function calendar40(date=new Date()){
+ return Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000
+}
+function schedule40(l,solo){
+ const now=calendar40(),steps=[1,3,7,14,30]
+ l.attempts=(l.attempts||0)+1
+ l.independent=(l.independent||0)+Number(solo)
+ if(!solo){l.interval=0;l.due=now+1}
+ else if(!l.due||l.due<=now){
+  l.interval=l.due?Math.min((l.interval||0)+1,steps.length-1):0
+  l.due=now+steps[l.interval]
+ }
+}
+function due40(x){const l=log(x);return (l.due||Infinity)<=calendar40()||l.wrong&&l.last!==today()}
+function skill40(x){
+ if(x.p)return '阅读理解'
+ if(x.q.includes(' / '))return '连词成句'
+ if(x.q.startsWith('写单词'))return '词汇拼写'
+ if(/\b(yesterday|ago|last (week|month|night|year)|did)\b/i.test(x.q))return '过去时间与动词'
+ if(/\b(must|should|can|could|may)\b/i.test(x.q))return '情态动词'
+ if(/\b(will|tomorrow|next (week|year)|going to)\b/i.test(x.q))return '计划与将来'
+ if(/\b(look!|listen!|right now)\s/i.test(x.q))return '正在发生的动作'
+ return x.t
+}
+function weak40(){
+ const groups=new Map()
+ for(const x of current()){
+  const t=skill40(x),l=log(x),a=groups.get(t)||{t,n:0,ok:0}
+  a.n+=l.attempts||Number(!!l.last)
+  a.ok+=l.independent??Number(!!l.master&&!!l.last)
+  groups.set(t,a)
+ }
+ return [...groups.values()].filter(x=>x.n).sort((a,b)=>a.ok/a.n-b.ok/b.n||b.n-a.n)
+}
+function plan40(){
+ const all=current(),due=all.filter(due40),weak=weak40().slice(0,3)
+ return `<section><b>${d.g} · 今日复习 ${due.length} 题</b>　<button class="on" onclick="smart40()">智能组题</button>
+ <p>按到期、薄弱点、新题排序。独立答对后隔 1、3、7、14、30 天复习。</p>
+ ${weak.length?'<small>优先练习 · 独立答对 / 已练次数</small><div class="row">'+weak.map((w,i)=>`<button onclick="practice40(${i})">${safe40(w.t)} ${w.ok}/${w.n}</button>`).join('')+'</div>':''}</section>`
+}
+function safe40(s){return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')}
+function practice40(i){start(current().filter(x=>skill40(x)===weak40()[i].t))}
+function smart40(){
+ const weak=new Set(weak40().filter(w=>w.ok/w.n<.8).slice(0,3).map(w=>w.t))
+ const weight=x=>log(x).last===today()?5:due40(x)?0:weak.has(skill40(x))?1:!log(x).last?2:3
+ const pool=mix(current()).sort((a,b)=>weight(a)-weight(b)||(log(a).due||0)-(log(b).due||0))
+ start(pool.slice(0,d.goal))
+}
+function similar40(){
+ const x=question()
+ if(!x||r.assignment||!r.done||r.extra40||r.ids.length>=20)return
+ const candidates=mix(current()).filter(y=>!r.ids.includes(y.id)&&skill40(y)===skill40(x)&&y.q!==x.q)
+ const id=candidates.sort((a,b)=>Number(log(a).last===today())-Number(log(b).last===today()))[0]?.id
+ if(!id)return
+ const b=document.createElement('button')
+ b.textContent='举一反三 · 加练一道'
+ b.onclick=()=>{r.ids.splice(r.i+1,0,id);r.extra40=true;next()}
+ $('#question').append(b)
+}
+function print40(){
+ const questions=current().filter(x=>log(x).wrong).sort((a,b)=>log(b).errors-log(a).errors).slice(0,20)
+ if(!questions.length)return alert('本学期没有待巩固的错题')
+ const lines=questions.map((x,i)=>`<article>${x.p?'<p>'+safe40(x.p)+'</p>':''}<b>${i+1}. ${safe40(x.q)}</b><p>${(x.o||[]).map((o,j)=>'ABCD'[j]+'. '+safe40(o)).join('　')}</p>答：_______________________</article>`).join('')
+ show(`<style>article{break-inside:avoid;margin:20px 0}@media print{header,button,dialog{display:none!important}body{background:white}main{padding:0}.keys40{break-before:page}}</style>
+ <h2>${d.g}错题复习 · ${questions.length} 题</h2>姓名：__________　日期：__________
+ <button onclick="window.print()">打印 / 另存 PDF</button> <button onclick="review()">返回</button>${lines}
+ <div class="keys40"><h2>参考答案</h2>${questions.map((x,i)=>`<p>${i+1}. ${safe40(x.a)}</p>`).join('')}</div>`)
+}
+
+// review40:end
 function start(a){
  if(!a.length)return
  if(d.run&&!confirm('开始新的一组？已完成的题目会保留，当前组将被替换。'))return
@@ -183,6 +255,7 @@ function quiz(){
   else markHints(stem)
   clueFallback(stem)
  }
+ if(r.done&&r.n)similar40()
  if(r.done)$('#previous').textContent=r.last
  else if($('#typed')){$('#typed').value=r.last||'';$('#typed').select()}
 }
@@ -200,13 +273,13 @@ function answer(v){
  const base=repeat||!r.right?0:Math.min(room,first?25:r.n===2?10:15)
  const bonus=first&&!repeat?Math.min(room-base,goals.find(([n])=>n===a.solo)?.[1]||0):0
  r.gain=base+bonus
- l.last=today();day().earned+=r.gain;d.points+=r.gain;r.pts+=r.gain;quiz()
+ schedule40(l,first);l.last=today();day().earned+=r.gain;d.points+=r.gain;r.pts+=r.gain;quiz()
  if(r.right)applaud(first,bonus,repeat)
 }
 function next(){d.run={ids:r.ids,i:r.i+1,n:0,first:r.first,pts:r.pts};quiz()}
 function review(){
  let a=bank.filter(x=>log(x).wrong)
-  show(`<section><h2>待巩固 · ${a.length}</h2><p>独立答对后移出。当天同题只计一次积分。</p>${a.length?'<button class="on" onclick="start(bank.filter(x=>log(x).wrong))">开始复习</button>':'暂时没有错题。'}${a.map(x=>`<p><small>${x.g} · ${x.t}${log(x).errors?' · 答错 '+log(x).errors+' 次':''}</small><br>${en(x.q)}</p>`).join('')}</section>`)
+  show(`<section><h2>待巩固 · ${a.length}</h2><button onclick="print40()">打印${d.g}错题卷（最多20题）</button><p>独立答对后移出。当天同题只计一次积分。</p>${a.length?'<button class="on" onclick="start(bank.filter(x=>log(x).wrong))">开始复习</button>':'暂时没有错题。'}${a.map(x=>`<p><small>${x.g} · ${x.t}${log(x).errors?' · 答错 '+log(x).errors+' 次':''}</small><br>${en(x.q)}</p>`).join('')}</section>`)
 }
 function vocab(){show(`<section><h2>我的生词本</h2>点击单词查看释义和发音。<p></p><div class="row">${Object.keys(d.v).sort((a,b)=>d.v[b]-d.v[a]).map(k=>`<button onclick="lookup(this.firstChild.textContent)"><b>${k}</b> × ${d.v[k]}</button>`).join('')}</div></section>`)}
 function report(){show(`<section><h2>学习报告</h2><p>独立答对：首次作答正确且未使用提示或查词。</p>${Object.entries(d.days).reverse().map(([date,v])=>`<p>${new Date(date).toLocaleDateString()}　练习 ${v.n}　独立答对 ${v.first}　+${v.earned} 分</p>`).join('')}</section>`)}
