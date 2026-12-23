@@ -1,5 +1,7 @@
 # 英语训练营
 
+V51 在线版：`index.html` 使用家庭版同一批 1,049 道题，支持按 `#题号` 搜索、三级提示、选择题热身和自适应组题。保留独立档案，旧题记录保存在原档案中。`开始训练.html` 保留为 V41 构建输入，更新后运行 `python academy/update51.py 路径/Adventure-V51.html` 生成在线版，使用 Edge 和 Playwright 运行 `python academy/test51.py` 验证。
+
 V41：训练首页新增「错题之塔」「掌握等级」。每个学期独立记录，塔中独立答对三道错题晋升一层，十层循环。提示后答对可以再次挑战。每题保留曾达到的最高等级；跨三个自然日独立答对后，可通过同类不同题和间隔至少 30 天的原题复习继续晋级。旧档已掌握的题目从三级起算。
 
 [打开独立训练营](https://zhaokui1985.github.io/EnglishAcademy/) · [打开家庭版](https://zhaokui1985.github.io/EnglishAdventure/mobile/)
